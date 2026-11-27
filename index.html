@@ -117,6 +117,21 @@ tr.r-low td{background:#fffaf0}
 /* 모달 */
 #modal{display:none;position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:30;align-items:center;justify-content:center;padding:16px}
 #modal .mbox{background:#fff;border-radius:12px;padding:18px;width:100%;max-width:460px}
+#modal .mbox.wide{max-width:1000px;max-height:92vh;display:flex;flex-direction:column}
+.minis{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;overflow:auto;padding:2px}
+.mini{border:1px solid var(--line);border-radius:10px;padding:8px}
+.mini .mt{font-weight:700;margin-bottom:4px}
+.mg{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center;font-size:12px}
+.mg .mh{color:var(--muted);font-size:11px}
+.md{display:inline-flex;align-items:center;justify-content:center;height:26px;border-radius:6px;cursor:pointer;user-select:none}
+.mg .md:not(.full):not(.half):not(.app):not(.we):hover{background:#eef2ff}
+.md.we{color:#c3c8cf;cursor:default}
+.md.hol{color:var(--bad)}
+.md.full{background:#475569;color:#fff;font-weight:700}
+.md.half{background:linear-gradient(135deg,#475569 50%,#e2e8f0 50%);color:#fff;font-weight:700}
+.md.app{background:var(--ok-soft);color:var(--ok);cursor:default;font-weight:700}
+.md.sw{width:22px;height:18px;font-size:11px;vertical-align:middle;cursor:default}
+.chip.used{background:#e2e8f0;color:#334155}
 
 /* 토스트 */
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1f2933;color:#fff;padding:10px 16px;border-radius:10px;font-size:14px;z-index:50;display:none;max-width:90vw}
@@ -193,7 +208,7 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const S = {
   session: null, isTeacher: false, me: null,
   settings: { annual_limit: 8, cutoff_date: '2026-12-29', holidays: [], blocked_dates: [] },
-  roster: [], cols: [], vals: [], apps: [], reports: [],
+  roster: [], cols: [], vals: [], apps: [], reports: [], records: [],
   view: 'home', tab: 'students', loginTab: 'login', teacherMode: 'login',
   calMonth: '2026-12', filter: 'all', editId: null, rep: null, photoUrls: {}
 };
@@ -230,7 +245,10 @@ function errMsg(e) {
 }
 
 /* ---------------- 계산 ---------------- */
-const usedManual = no => S.vals.filter(v => v.student_no === no).reduce((s, v) => s + Number(v.days || 0), 0);
+const legacySum = no => S.vals.filter(v => v.student_no === no).reduce((s, v) => s + Number(v.days || 0), 0);
+const recordsOf = no => S.records.filter(r => r.student_no === no);
+const recordSum = no => recordsOf(no).reduce((s, r) => s + Number(r.days || 0), 0);
+const usedManual = no => legacySum(no) + recordSum(no);
 const appsOf = no => S.apps.filter(a => a.student_no === no);
 const effDays = a => (a.att_confirmed && a.att_days != null) ? Number(a.att_days) : Number(a.days || 0);
 const appSum = (no, status, exId) => appsOf(no).filter(a => a.id !== exId && (status ? a.status === status : a.status !== '반려')).reduce((s, a) => s + effDays(a), 0);
@@ -256,10 +274,12 @@ async function loadAll() {
     sb.from('usage_values').select('*'),
     sb.from('applications').select('*').order('start_date').order('created_at'),
     sb.from('reports').select('*'),
-    sb.from('roster').select('*').order('student_no')
+    sb.from('roster').select('*').order('student_no'),
+    sb.from('usage_records').select('*').order('used_on')
   ]);
   const bad = q.find(r => r.error); if (bad) throw bad.error;
-  const [st, cols, vals, apps, reps, ros] = q.map(r => r.data);
+  const [st, cols, vals, apps, reps, ros, recs] = q.map(r => r.data);
+  S.records = recs;
   S.settings = { ...st, annual_limit: Number(st.annual_limit), holidays: st.holidays || [], blocked_dates: st.blocked_dates || [] };
   S.cols = cols; S.vals = vals; S.apps = apps; S.reports = reps; S.roster = ros;
   S.me = S.isTeacher ? null : (ros.find(r => r.user_id === S.session.user.id) || null);
@@ -380,7 +400,6 @@ function studentView() {
   const no = S.me.student_no, st = S.settings;
   const manual = usedManual(no), ok = appSum(no, '승인'), wait = appSum(no, '신청'), rem = remaining(no);
   const mine = appsOf(no);
-  const manualDetail = S.cols.map(c => { const v = S.vals.find(x => x.student_no === no && x.column_id === c.id); return `${esc(c.label)} ${num(v ? v.days : 0)}일`; }).join(' · ');
   return `
   <div class="card"><h2>나의 체험학습 일수</h2>
     <div class="stats">
@@ -389,14 +408,26 @@ function studentView() {
       <div class="stat"><div class="n">${num(wait)}</div><div class="l">신청 중(대기)</div></div>
       <div class="stat ${rem <= 0 ? 'zero' : 'main'}"><div class="n">${num(rem)}</div><div class="l">남은 일수</div></div>
     </div>
-    <p class="small muted" style="margin:8px 0 0">이전 사용 기록: ${manualDetail || '없음'}</p>
     ${rulesNotice()}
     <div class="row" style="margin-top:10px"><button class="btn pri" data-a="new" ${rem <= 0 ? 'disabled' : ''}>+ 체험학습 신청하기</button>
       ${rem <= 0 ? '<span class="small" style="color:var(--bad)">남은 일수가 없어 더 신청할 수 없어요.</span>' : ''}</div>
   </div>
+  <div class="card"><h2>나의 사용 내역</h2>${historyList(no)}</div>
   <div class="card"><h2>나의 신청 (${mine.length}건)</h2>
     ${mine.length ? mine.map(appCard).join('') : '<p class="muted">아직 신청한 체험학습이 없어요.</p>'}</div>
-  <div class="card"><h2>달력</h2>${calendar(mine)}</div>`;
+  <div class="card"><h2>달력</h2>${calendar(mine, false, recordsOf(no))}</div>`;
+}
+function historyList(no) {
+  const items = [];
+  recordsOf(no).forEach(r => items.push({ k: r.used_on, t: md(r.used_on), d: Number(r.days), how: '담임 기록', cls: 'b-gray' }));
+  appsOf(no).filter(a => a.status !== '반려').forEach(a => items.push({ k: a.start_date, t: a.att_confirmed ? attText(a) : periodText(a), d: effDays(a), how: `사이트 신청 · ${a.status}`, cls: `b-${a.status}` }));
+  items.sort((x, y) => x.k < y.k ? -1 : 1);
+  const legacy = S.cols.map(c => { const v = S.vals.find(x => x.student_no === no && x.column_id === c.id); return v && Number(v.days) ? `${esc(c.label)} ${num(v.days)}일` : ''; }).filter(Boolean);
+  if (!items.length && !legacy.length) return '<p class="muted">아직 사용한 기록이 없어요.</p>';
+  let h = items.map(i => `<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line)"><span style="min-width:150px"><b>${i.t}</b></span>
+      <span>${i.d === 0.5 ? '반일 (0.5일)' : `${num(i.d)}일`}</span><span class="grow"></span><span class="badge ${i.cls}">${i.how}</span></div>`).join('');
+  if (legacy.length) h += `<p class="small muted" style="margin:8px 0 0">날짜 없이 기록된 일수: ${legacy.join(' · ')}</p>`;
+  return h;
 }
 function appCard(a) {
   const r = reportOf(a.id);
@@ -420,7 +451,7 @@ function appCard(a) {
 }
 
 /* ---------- 달력 ---------- */
-function calendar(apps, showNames) {
+function calendar(apps, showNames, recs = []) {
   const [y, m] = S.calMonth.split('-').map(Number);
   const first = new Date(y, m - 1, 1), days = new Date(y, m, 0).getDate();
   const today = todayStr(), cutoff = S.settings.cutoff_date;
@@ -437,13 +468,17 @@ function calendar(apps, showNames) {
         const label = showNames ? `${numOf(a.student_no)} ${esc(nameOf(a.student_no))}${a.unit === 'half' ? '(반일)' : ''}` : (a.unit === 'half' ? `반일 ${a.period_from}~${a.period_to}교시` : '체험학습');
         chips += `<span class="chip ${a.status}" title="${esc(nameOf(a.student_no))} ${a.status}">${label}</span>`;
       });
+      recs.filter(r => r.used_on === k).forEach(r => {
+        const half = Number(r.days) === 0.5;
+        chips += `<span class="chip used">${showNames ? `${numOf(r.student_no)} ${esc(nameOf(r.student_no))}${half ? '(반일)' : ''}` : (half ? '사용 (반일)' : '사용')}</span>`;
+      });
     }
     cells += `<div class="${cls}"><span class="dn">${d}</span> <span class="tag">${tag}</span>${chips}</div>`;
   }
   return `<div class="row" style="margin-bottom:8px"><button class="btn sm" data-a="cal" data-v="-1">◀</button>
       <b>${y}년 ${m}월</b><button class="btn sm" data-a="cal" data-v="1">▶</button></div>
     <div class="cal">${cells}</div>
-    <div class="legend"><span><span class="chip 승인" style="display:inline">승인</span></span><span><span class="chip 신청" style="display:inline">신청(대기)</span></span><span>빗금 = 사용 불가</span></div>`;
+    <div class="legend"><span><span class="chip 승인" style="display:inline">승인</span></span><span><span class="chip 신청" style="display:inline">신청(대기)</span></span><span><span class="chip used" style="display:inline">사용(담임 기록)</span></span><span>빗금 = 사용 불가</span></div>`;
 }
 
 /* ---------- 신청 폼 ---------- */
@@ -674,7 +709,7 @@ function teacherView() {
   let body = '';
   if (t === 'students') body = tStudents();
   else if (t === 'apps') body = tApps();
-  else if (t === 'cal') body = `<div class="card"><h2>학급 체험학습 달력</h2>${calendar(S.apps, true)}</div>`;
+  else if (t === 'cal') body = `<div class="card"><h2>학급 체험학습 달력</h2>${calendar(S.apps, true, S.records)}</div>`;
   else body = tSettings();
   return `<div class="tabs">${tabs.map(([k, l]) => `<button data-a="tab" data-v="${k}" class="${t === k ? 'on' : ''}">${l}</button>`).join('')}</div>${body}`;
 }
@@ -684,8 +719,10 @@ function tStudents() {
   const rows = S.roster.map(r => {
     const no = r.student_no, manual = usedManual(no), ok = appSum(no, '승인'), wait = appSum(no, '신청'), rem = remaining(no);
     const cells = S.cols.map(c => { const v = S.vals.find(x => x.student_no === no && x.column_id === c.id); return `<td class="num"><input class="cell" type="number" step="0.5" min="0" value="${v ? num(v.days) : ''}" placeholder="0" data-a="uv" data-no="${no}" data-col="${c.id}"></td>`; }).join('');
+    const rc = recordsOf(no), rs = recordSum(no);
     return `<tr class="${rem <= 0 ? 'r-zero' : rem <= 2 ? 'r-low' : ''}"><td>${no}</td><td>${esc(r.name)}</td>
-      <td class="num">${r.user_id ? '✅' : '<span class="muted">-</span>'}</td>${cells}
+      <td class="num">${r.user_id ? '✅' : '<span class="muted">-</span>'}</td>
+      <td class="num"><button class="btn sm" data-a="usage" data-no="${no}">📅 ${rc.length ? `${num(rs)}일 (${rc.length}회)` : '날짜 기록'}</button></td>${cells}
       <td class="num">${ok ? num(ok) : ''}</td><td class="num">${wait ? num(wait) : ''}</td>
       <td class="num"><b>${num(manual + ok + wait)}</b></td>
       <td class="num"><b style="color:${rem <= 0 ? 'var(--bad)' : rem <= 2 ? 'var(--warn)' : 'var(--ok)'}">${num(rem)}</b></td>
@@ -693,11 +730,12 @@ function tStudents() {
   }).join('');
   const zero = S.roster.filter(r => remaining(r.student_no) <= 0).length;
   return `<div class="card"><div class="row"><h2 class="grow" style="margin:0">학생별 사용 현황 (연 ${num(st.annual_limit)}일)</h2>
-      <button class="btn sm" data-a="addcol">+ 기록 열 추가 (예: 11월)</button></div>
-    <p class="small muted">등록 ${joined}/${S.roster.length}명 · 남은 일수 0일 ${zero}명 · 노란 칸 값은 바꾸면 바로 저장돼요 (0.5 단위 가능).
-      사이트로 신청한 체험학습은 '승인/대기'에 자동으로 더해지니, 기록 열에는 <b>사이트 밖에서 쓴 일수</b>만 넣으세요.</p>
-    <div class="tbl-wrap"><table class="t"><thead><tr><th>번호</th><th>이름</th><th class="num">등록</th>
-      ${S.cols.map(c => `<th class="num">${esc(c.label)} <button class="btn sm" style="padding:0 5px" data-a="delcol" data-col="${c.id}" title="열 삭제">×</button></th>`).join('')}
+      <button class="btn sm" data-a="addcol">+ 날짜 없는 기록 열 추가</button></div>
+    <p class="small muted">등록 ${joined}/${S.roster.length}명 · 남은 일수 0일 ${zero}명<br>
+      <b>📅 날짜 기록</b>을 누르면 3월부터 달력이 나와요. 날짜를 누를 때마다 <b>1일 → 반일 → 지움</b> 순서로 바뀌고 바로 저장돼요. 학생도 자기 사용 내역에서 날짜를 볼 수 있어요.<br>
+      사이트로 신청한 체험학습은 자동으로 더해지니 따로 기록하지 마세요. 날짜를 다 옮겨 적은 학생은 '날짜 없음' 칸을 0으로 지워야 두 번 세지 않아요.</p>
+    <div class="tbl-wrap"><table class="t"><thead><tr><th>번호</th><th>이름</th><th class="num">등록</th><th class="num">날짜 기록</th>
+      ${S.cols.map(c => `<th class="num">${esc(c.label)}<br><span style="font-weight:400">(날짜 없음)</span> <button class="btn sm" style="padding:0 5px" data-a="delcol" data-col="${c.id}" title="열 삭제">×</button></th>`).join('')}
       <th class="num">승인</th><th class="num">대기</th><th class="num">합계</th><th class="num">남은 일수</th><th></th></tr></thead>
       <tbody>${rows}</tbody></table></div></div>`;
 }
@@ -776,7 +814,61 @@ async function saveAtt(f) {
   if (error) return toast(errMsg(error), true);
   closeModal(); toast('출석인정 기간을 확인했어요.'); await refresh();
 }
-function closeModal() { $('#modal').style.display = 'none'; $('#modal').innerHTML = ''; }
+function usageModal(no) {
+  S.usageNo = no;
+  const st = S.settings, recs = recordsOf(no);
+  const startY = Number(st.cutoff_date.slice(0, 4)) - (Number(st.cutoff_date.slice(5, 7)) >= 3 ? 0 : 1);
+  const endKey = st.cutoff_date.slice(0, 7);
+  const months = [];
+  for (let d = new Date(startY, 2, 1); ymd(d).slice(0, 7) <= endKey; d.setMonth(d.getMonth() + 1)) months.push([d.getFullYear(), d.getMonth() + 1]);
+  const appDay = k => appsOf(no).find(a => a.status !== '반려' && a.start_date <= k && a.end_date >= k);
+  const mini = ([y, m]) => {
+    const first = new Date(y, m - 1, 1).getDay(), n = new Date(y, m, 0).getDate();
+    let c = WD.map(w => `<div class="mh">${w}</div>`).join('');
+    for (let i = 0; i < first; i++) c += '<div></div>';
+    for (let d = 1; d <= n; d++) {
+      const k = `${y}-${pad(m)}-${pad(d)}`, w = new Date(y, m - 1, d).getDay();
+      const r = recs.find(x => x.used_on === k), a = appDay(k);
+      if (w === 0 || w === 6) c += `<div class="md we">${d}</div>`;
+      else if (a) c += `<div class="md app" title="사이트 신청 (${a.status})">${d}</div>`;
+      else c += `<div class="md ${r ? (Number(r.days) === 0.5 ? 'half' : 'full') : ''} ${isHoliday(k) ? 'hol' : ''}" data-a="rec" data-d="${k}" title="${r ? (Number(r.days) === 0.5 ? '반일' : '1일') : ''}">${d}</div>`;
+    }
+    const cnt = recs.filter(x => x.used_on.startsWith(`${y}-${pad(m)}`)).reduce((s, x) => s + Number(x.days), 0);
+    return `<div class="mini"><div class="mt">${m}월${cnt ? ` <span class="badge b-gray">${num(cnt)}일</span>` : ''}</div><div class="mg">${c}</div></div>`;
+  };
+  const legacy = legacySum(no);
+  $('#modal').innerHTML = `<div class="mbox wide">
+    <div class="row"><h2 class="grow" style="font-size:16px;margin:0">${no} ${esc(nameOf(no))} — 사용 날짜 기록</h2><button class="btn sm" data-a="modal-close">닫기</button></div>
+    <div class="row small" style="margin:8px 0">
+      <span>날짜 기록 <b>${num(recordSum(no))}일</b> (${recs.length}회)</span>
+      <span>· 사이트 신청 <b>${num(appSum(no))}일</b></span>
+      ${legacy ? `<span>· 날짜 없는 기록 <b>${num(legacy)}일</b> <button class="btn sm bad" data-a="clear-legacy" data-no="${no}">0으로 지우기</button></span>` : ''}
+      <span class="grow"></span><span>남은 일수 <b style="color:${remaining(no) < 0 ? 'var(--bad)' : 'var(--pri)'}">${num(remaining(no))}일</b></span></div>
+    ${legacy ? `<div class="notice warn small">날짜 없이 입력된 ${num(legacy)}일이 있어요. 아래 달력에 날짜를 다 찍었으면 '0으로 지우기'를 눌러야 두 번 세지 않아요.</div>` : ''}
+    <div class="legend" style="margin:0 0 8px"><span><span class="md full sw">1</span> 1일</span><span><span class="md half sw">1</span> 반일</span><span><span class="md app sw">1</span> 사이트 신청</span><span>날짜를 누르면 1일 → 반일 → 지움</span></div>
+    <div class="minis">${months.map(mini).join('')}</div></div>`;
+  $('#modal').style.display = 'flex';
+}
+async function toggleRecord(k) {
+  const no = S.usageNo, r = S.records.find(x => x.student_no === no && x.used_on === k);
+  const step = !r ? 'add' : Number(r.days) === 1 ? 'half' : 'del';
+  if (S.recBusy) return; S.recBusy = true;
+  try {
+    let res;
+    if (step === 'add') res = await sb.from('usage_records').insert({ student_no: no, used_on: k, days: 1 }).select().single();
+    else if (step === 'half') res = await sb.from('usage_records').update({ days: 0.5 }).eq('id', r.id).select().single();
+    else res = await sb.from('usage_records').delete().eq('id', r.id);
+    if (res.error) throw res.error;
+    if (step === 'add') S.records.push({ ...res.data });
+    else if (step === 'half') r.days = 0.5;
+    else S.records = S.records.filter(x => x.id !== r.id);
+  } finally { S.recBusy = false; }
+  const sc = $('#modal .minis').scrollTop;
+  usageModal(no);
+  $('#modal .minis').scrollTop = sc;
+}
+function closeModal() {
+  const wasUsage = !!S.usageNo; S.usageNo = null; $('#modal').style.display = 'none'; $('#modal').innerHTML = ''; if (wasUsage) render(); }
 function tSettings() {
   const st = S.settings;
   return `<div class="card"><h2>설정</h2><form data-f="settings">
@@ -945,6 +1037,15 @@ document.addEventListener('click', async e => {
       case 'do-print': await doPrint(); break;
       case 'close-print': closePrint(); break;
       case 'att': attModal(id); break;
+      case 'usage': usageModal(Number(el.dataset.no)); break;
+      case 'rec': await toggleRecord(el.dataset.d); break;
+      case 'clear-legacy': {
+        const no = Number(el.dataset.no);
+        if (!confirm(`${no} ${nameOf(no)} 학생의 날짜 없는 기록을 0으로 지울까요? (날짜 기록은 그대로)`)) return;
+        const { error } = await sb.from('usage_values').delete().eq('student_no', no);
+        if (error) throw error;
+        S.vals = S.vals.filter(v => v.student_no !== no); usageModal(no); break;
+      }
       case 'modal-close': closeModal(); break;
       case 'att-clear': {
         if (!confirm('출석인정 확인을 취소할까요? 양식의 출석인정 칸이 다시 비워져요.')) return;
