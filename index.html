@@ -302,8 +302,8 @@ async function doStudentSignup(f) {
 }
 async function doTeacher(f) {
   const id = f.tid.value.trim().toLowerCase(), pw = f.pw.value.trim();
-  if (!/^[a-z][a-z0-9_]{2,19}$/.test(id)) return toast('아이디는 영문으로 시작하는 3~20자 (영문·숫자·_)예요.', true);
-  if (!/^\d{6}$/.test(pw)) return toast('비밀번호는 숫자 6자리예요.', true);
+  if (!/^[a-z][a-z0-9_]{2,19}$/.test(id)) return toast(S.teacherMode === 'signup' ? '아이디 형식이 맞지 않습니다.' : '아이디 또는 비밀번호가 맞지 않습니다.', true);
+  if (!/^\d{6}$/.test(pw)) return toast(S.teacherMode === 'signup' ? '비밀번호 형식이 맞지 않습니다.' : '아이디 또는 비밀번호가 맞지 않습니다.', true);
   if (S.teacherMode === 'signup' && pw !== f.pw2.value.trim()) return toast('비밀번호 확인이 다릅니다.', true);
   const cred = { email: `${id}@${EMAIL_DOMAIN}`, password: pw + PW_SUFFIX };
   const fn = S.teacherMode === 'signup' ? sb.auth.signUp(cred) : sb.auth.signInWithPassword(cred);
@@ -356,8 +356,8 @@ function loginView() {
         <label><input type="radio" name="tm" value="login" ${S.teacherMode === 'login' ? 'checked' : ''} data-a="tmode"><span>로그인</span></label>
         <label><input type="radio" name="tm" value="signup" ${S.teacherMode === 'signup' ? 'checked' : ''} data-a="tmode"><span>최초 등록</span></label></div>
       <label class="f">아이디</label><input class="in" name="tid" autocomplete="username" autocapitalize="off">
-      <label class="f">비밀번호 (숫자 6자리)</label><input class="in" name="pw" type="password" inputmode="numeric" maxlength="6">
-      ${S.teacherMode === 'signup' ? '<label class="f">비밀번호 확인</label><input class="in" name="pw2" type="password" inputmode="numeric" maxlength="6">' : ''}
+      <label class="f">비밀번호</label><input class="in" name="pw" type="password" maxlength="6">
+      ${S.teacherMode === 'signup' ? '<label class="f">비밀번호 확인</label><input class="in" name="pw2" type="password" maxlength="6">' : ''}
       <button class="btn pri" style="width:100%;margin-top:14px">${S.teacherMode === 'signup' ? '교사 최초 등록' : '교사 로그인'}</button></form>`;
   return `<div class="login"><div class="card">
     <h2 style="font-size:20px">🎒 ${CLASS_TITLE}</h2>
