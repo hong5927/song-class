@@ -488,7 +488,7 @@ function formView() {
   const unit = a.unit || 'day';
   const st = S.settings, max = S.isTeacher ? '' : `max="${st.cutoff_date}"`;
   const periods = (sel, from = 1, to = 8) => Array.from({ length: to - from + 1 }, (_, i) => i + from).map(n => `<option ${Number(sel) === n ? 'selected' : ''}>${n}</option>`).join('');
-  return `<div class="card"><div class="row"><h2 class="grow" style="margin:0">${S.editId ? '신청 수정' : '체험학습 신청'}</h2><button class="btn sm" data-a="home">← 돌아가기</button></div>
+  return `<div class="card"><div class="row"><h2 class="grow" style="margin:0">${S.editId ? (S.isTeacher ? `신청서 수정 — ${(S.apps.find(x => x.id === S.editId) || {}).student_no} ${esc(nameOf((S.apps.find(x => x.id === S.editId) || {}).student_no))} (선생님)` : '신청 수정') : '체험학습 신청'}</h2><button class="btn sm" data-a="home">← 돌아가기</button></div>
   ${rulesNotice()}
   <form data-f="app" id="appform">
     <label class="f">신청 단위</label>
@@ -519,7 +519,7 @@ function formView() {
     <label style="display:flex;gap:8px;align-items:center;margin-top:10px" id="agree-row"><input type="checkbox" name="agree_contact" ${a.agree_contact ? 'checked' : ''}>
       <span class="small">(연속) 5일 이상 체험학습 시 주 1회 이상 담임교사와 통화하여 안전·건강을 확인하는 데 동의합니다.</span></label>
     <div class="calc"><div id="calc"></div>
-      <div class="row" style="margin-top:8px"><button class="btn pri" id="submit-btn">${S.editId ? '수정 제출' : '신청'}</button><button type="button" class="btn" data-a="home">취소</button></div></div>
+      <div class="row" style="margin-top:8px"><button class="btn pri" id="submit-btn">${S.isTeacher ? '수정 저장' : S.editId ? '수정 제출' : '신청'}</button><button type="button" class="btn" data-a="home">취소</button></div></div>
   </form></div>`;
 }
 function readForm(f) {
@@ -592,7 +592,7 @@ async function submitApp(f) {
     if (editId) res = await sb.from('applications').update(o).eq('id', editId).select().single();
     else res = await sb.from('applications').insert({ ...o, student_no: S.me.student_no }).select().single();
     if (res.error) { toast(errMsg(res.error), true); return false; }
-    toast(editId ? '수정한 신청서를 제출했어요.' : '신청서를 제출했어요!');
+    toast(S.isTeacher ? '신청서를 수정했어요.' : editId ? '수정한 신청서를 제출했어요.' : '신청서를 제출했어요!');
     S.view = 'home'; S.editId = null; await refresh();
     return true;
   };
@@ -602,7 +602,7 @@ async function submitApp(f) {
 /* ---------- 결과 보고서 ---------- */
 function reportView() {
   const a = S.apps.find(x => x.id === S.rep.appId), r = S.rep;
-  return `<div class="card"><div class="row"><h2 class="grow" style="margin:0">교외체험학습 결과 보고서</h2><button class="btn sm" data-a="home">← 돌아가기</button></div>
+  return `<div class="card"><div class="row"><h2 class="grow" style="margin:0">교외체험학습 결과 보고서${S.isTeacher ? ` — ${a.student_no} ${esc(nameOf(a.student_no))} (선생님)` : ''}</h2><button class="btn sm" data-a="home">← 돌아가기</button></div>
     <p class="muted small">${periodText(a)} · ${esc(a.destination || '')} · ${num(a.days)}일 · 제출 기한 ${md(reportDue(a))}</p>
     <form data-f="report" id="repform">
       <label class="f">교외체험 학습 내용 (보고 느낀 점, 배운 점 등)</label>
@@ -616,7 +616,7 @@ function reportView() {
           <button type="button" class="btn" data-a="pick-photo">📷 사진 ${r.preview ? '바꾸기' : '올리기'}</button>
           ${r.preview ? `<button type="button" class="btn sm" data-a="center-photo" style="margin-left:4px">가운데로</button>` : ''}</div>
       </div>
-      <div class="row" style="margin-top:16px"><button class="btn pri" id="rep-save">${reportOf(a.id) ? '수정 제출' : '보고서 제출'}</button>
+      <div class="row" style="margin-top:16px"><button class="btn pri" id="rep-save">${S.isTeacher ? '수정 저장' : reportOf(a.id) ? '수정 제출' : '보고서 제출'}</button>
         <span class="small muted">누르면 양식에 맞춰 작성된 보고서를 먼저 확인할 수 있어요.</span></div>
     </form></div>`;
 }
@@ -682,7 +682,7 @@ async function uploadReport(r, a) {
   try {
     let path = r.photo_path;
     if (r.blob) {
-      const uid = S.session.user.id;
+      const uid = S.isTeacher ? ((S.roster.find(x => x.student_no === a.student_no) || {}).user_id || S.session.user.id) : S.session.user.id;
       path = `${uid}/${a.id}-${Date.now()}.jpg`;
       const up = await sb.storage.from('photos').upload(path, r.blob, { contentType: 'image/jpeg', upsert: true });
       if (up.error) throw up.error;
@@ -693,7 +693,7 @@ async function uploadReport(r, a) {
     const res = await sb.from('reports').upsert(row).select().single();
     if (res.error) throw res.error;
     r.photo_path = path; r.blob = null;
-    toast('결과 보고서를 제출했어요!');
+    toast(S.isTeacher ? '보고서를 수정했어요.' : '결과 보고서를 제출했어요!');
     await loadAll(); S.view = 'home'; render(); window.scrollTo(0, 0);
     return true;
   } catch (e) { toast(errMsg(e), true); return false; }
@@ -754,7 +754,7 @@ function tApps() {
       else rep = '<span class="muted small">체험 전</span>';
     }
     return `<tr><td>${a.student_no} ${esc(nameOf(a.student_no))}</td>
-      <td>${periodText(a)}</td><td class="num">${num(a.days)}</td>
+      <td>${periodText(a)}<div style="margin-top:4px"><button class="btn sm" data-a="edit" data-id="${a.id}">✏️ 신청서</button> <button class="btn sm" data-a="report" data-id="${a.id}">✏️ 보고서</button></div></td><td class="num">${num(a.days)}</td>
       <td class="small">${esc(a.destination || '')}<br><span class="muted">${esc(a.learning_type || '')}</span></td>
       <td class="small">${(a.created_at || '').slice(5, 10).replace('-', '/')} ${lateApply(a) ? '<span class="badge b-warn">기한 후</span>' : ''}</td>
       <td class="num">${num(remaining(a.student_no))}</td>
@@ -968,9 +968,9 @@ function showSheet(a, kind, photo, mode, rep) {
   } else if (mode === 'view') {
     bar = `<span class="grow">제출한 ${what}</span><button class="btn" data-a="close-print">닫기</button>`;
   } else {
-    const btns = `<button class="btn ok" data-a="confirm-submit">✔ 제출하기</button><button class="btn" data-a="close-print">✏️ 수정하기</button>`;
-    bar = `<span class="grow"><b>작성한 내용을 확인하세요.</b> 이대로 제출하시겠습니까?</span>${btns}`;
-    bottom = `<div class="bar bottom"><span class="grow">이대로 제출하시겠습니까?</span>${btns}</div>`;
+    const btns = `<button class="btn ok" data-a="confirm-submit">${S.isTeacher ? '✔ 저장' : '✔ 제출하기'}</button><button class="btn" data-a="close-print">✏️ 수정하기</button>`;
+    bar = `<span class="grow"><b>작성한 내용을 확인하세요.</b> ${S.isTeacher ? '이대로 저장할까요?' : '이대로 제출하시겠습니까?'}</span>${btns}`;
+    bottom = `<div class="bar bottom"><span class="grow">${S.isTeacher ? '이대로 저장할까요?' : '이대로 제출하시겠습니까?'}</span>${btns}</div>`;
   }
   ov.innerHTML = `<div class="bar">${bar}</div><div class="sheet-wrap">${formSheet(a, kind, photo, rep)}</div>${bottom}`;
   ov.style.display = 'block'; ov.scrollTop = 0;
