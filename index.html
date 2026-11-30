@@ -257,14 +257,14 @@ const attText = a => a.unit === 'half' ? `${md(a.att_start)} ${a.att_period_from
 const remaining = (no, exId) => Number(S.settings.annual_limit) - usedManual(no) - appSum(no, null, exId);
 function cumulativeFor(a) {
   const others = appsOf(a.student_no).filter(x => x.id !== a.id && x.status !== '반려' && (x.start_date < a.start_date || (x.start_date === a.start_date && x.created_at <= a.created_at)));
-  return usedManual(a.student_no) + others.reduce((s, x) => s + effDays(x), 0) + effDays(a);
+  return legacySum(a.student_no) + recordsOf(a.student_no).filter(r => r.used_on < a.start_date).reduce((s, r) => s + Number(r.days || 0), 0) + others.reduce((s, x) => s + effDays(x), 0) + effDays(a);
 }
 const reportOf = id => S.reports.find(r => r.application_id === id);
 const periodText = a => a.unit === 'half'
   ? `${md(a.start_date)} ${a.period_from}~${a.period_to}교시 (반일)`
   : (a.start_date === a.end_date ? md(a.start_date) : `${md(a.start_date)} ~ ${md(a.end_date)}`);
 const reportDue = a => addDays(a.end_date, 7);
-const createdDay = a => ymd(a.created_at ? new Date(a.created_at) : new Date()); const lateApply = a => createdDay(a) > addDays(a.start_date, -7); function appFormDay(a) { if (!lateApply(a)) return createdDay(a); let k = addDays(a.start_date, -7); for (let i = 0; i < 14; i++) { const w = parseD(k).getDay(); if (w !== 0 && w !== 6 && !isHoliday(k)) break; k = addDays(k, -1); } return k; } /* 신청서 작성일: 기한 안이면 신청일, 기한 후면 체험 7일 전 평일 */
+const createdDay = a => ymd(a.created_at ? new Date(a.created_at) : new Date()); const lateApply = a => createdDay(a) > addDays(a.start_date, -7); function appFormDay(a) { if (!lateApply(a)) return createdDay(a); let k = addDays(a.start_date, -7); for (let i = 0; i < 14; i++) { const w = parseD(k).getDay(); if (w !== 0 && w !== 6 && !isHoliday(k)) break; k = addDays(k, -1); } return k; } function repFormDay(a, r) { const sub = r && r.submitted_at ? ymd(new Date(r.submitted_at)) : todayStr(); const due = addDays(a.end_date, 7); if (sub <= due) return sub; let k = due; for (let i = 0; i < 14; i++) { const w = parseD(k).getDay(); if (w !== 0 && w !== 6 && !isHoliday(k)) break; k = addDays(k, -1); } return k; } /* 작성일: 기한 안이면 실제 날짜, 기한 후면 기한 날짜(주말·공휴일이면 앞 평일) */
 
 /* ---------------- 데이터 ---------------- */
 async function loadAll() {
@@ -941,7 +941,7 @@ function formSheet(a, kind, photo, repOverride) {
       <span style="font-size:11pt">${a.agree_contact ? '☑' : '☐'}</span> 동의합니다</div></td></tr>`}
   </table></div>
   ${isRep
-    ? `<div class="datel" style="margin-top:2mm">위와 같이 교외체험학습 결과 보고서를 제출합니다.</div><div class="datel" style="margin-top:6mm">${dateKo(r && r.submitted_at)}</div>`
+    ? `<div class="datel" style="margin-top:2mm">위와 같이 교외체험학습 결과 보고서를 제출합니다.</div><div class="datel" style="margin-top:6mm">${dateKo(repFormDay(a, r))}</div>`
     : `<div class="pledge">교외체험학습 규정에 의거 학습 기간 중 성실히 체험학습에 임하며 제반 규정을 준수하고 만약의 경우 야기되는 모든 사항에 대하여 본인이 책임질 것을 보호자 연서로 서약하며, 위와 같이 교외 체험학습을 신청합니다.</div>
        <div class="datel">${dateKo(appFormDay(a))}</div>`}
   <div class="sigs"><div><span>학&nbsp;&nbsp; 생</span><span>${esc(name)}</span><span>(인)</span></div>
