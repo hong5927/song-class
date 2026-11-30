@@ -264,7 +264,7 @@ const periodText = a => a.unit === 'half'
   ? `${md(a.start_date)} ${a.period_from}~${a.period_to}교시 (반일)`
   : (a.start_date === a.end_date ? md(a.start_date) : `${md(a.start_date)} ~ ${md(a.end_date)}`);
 const reportDue = a => addDays(a.end_date, 7);
-const lateApply = a => (a.created_at || '').slice(0, 10) > addDays(a.start_date, -7);
+const createdDay = a => ymd(a.created_at ? new Date(a.created_at) : new Date()); const lateApply = a => createdDay(a) > addDays(a.start_date, -7); function appFormDay(a) { if (!lateApply(a)) return createdDay(a); let k = addDays(a.start_date, -7); for (let i = 0; i < 14; i++) { const w = parseD(k).getDay(); if (w !== 0 && w !== 6 && !isHoliday(k)) break; k = addDays(k, -1); } return k; } /* 신청서 작성일: 기한 안이면 신청일, 기한 후면 체험 7일 전 평일 */
 
 /* ---------------- 데이터 ---------------- */
 async function loadAll() {
@@ -906,7 +906,7 @@ function halfLine(a, show, word) {
   return `${s.getFullYear()} 년 ${s.getMonth() + 1} 월 ${s.getDate()} 일 ( ${a.period_from} )교시~( ${a.period_to} )교시/ ( ${a.period_to - a.period_from + 1} )시간 ${word}`;
 }
 const halfTotal = (a, show) => `당일 총수업시수<br>(${show && a.unit === 'half' ? `&nbsp;${a.total_periods}&nbsp;` : SP + SP})시간`;
-function dateKo(iso) { const d = iso ? new Date(iso) : new Date(); return `${d.getFullYear()}&nbsp;&nbsp; 년&nbsp;&nbsp;&nbsp; ${d.getMonth() + 1}&nbsp;&nbsp; 월&nbsp;&nbsp;&nbsp; ${d.getDate()}&nbsp;&nbsp; 일`; }
+function dateKo(iso) { const d = !iso ? new Date() : /^\d{4}-\d{2}-\d{2}$/.test(iso) ? parseD(iso) : new Date(iso); return `${d.getFullYear()}&nbsp;&nbsp; 년&nbsp;&nbsp;&nbsp; ${d.getMonth() + 1}&nbsp;&nbsp; 월&nbsp;&nbsp;&nbsp; ${d.getDate()}&nbsp;&nbsp; 일`; }
 
 function formSheet(a, kind, photo, repOverride) {
   const isRep = kind === 'report', r = isRep ? (repOverride || reportOf(a.id)) : null;
@@ -943,7 +943,7 @@ function formSheet(a, kind, photo, repOverride) {
   ${isRep
     ? `<div class="datel" style="margin-top:2mm">위와 같이 교외체험학습 결과 보고서를 제출합니다.</div><div class="datel" style="margin-top:6mm">${dateKo(r && r.submitted_at)}</div>`
     : `<div class="pledge">교외체험학습 규정에 의거 학습 기간 중 성실히 체험학습에 임하며 제반 규정을 준수하고 만약의 경우 야기되는 모든 사항에 대하여 본인이 책임질 것을 보호자 연서로 서약하며, 위와 같이 교외 체험학습을 신청합니다.</div>
-       <div class="datel">${dateKo(a.created_at)}</div>`}
+       <div class="datel">${dateKo(appFormDay(a))}</div>`}
   <div class="sigs"><div><span>학&nbsp;&nbsp; 생</span><span>${esc(name)}</span><span>(인)</span></div>
     <div><span>보호자</span><span>${esc(a.guardian_name || '')}</span><span>(인)</span></div></div>
   <div class="to">${SCHOOL}장 귀하</div>
